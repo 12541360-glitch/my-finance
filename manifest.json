@@ -1,0 +1,18 @@
+{
+  "name": "WealthNote 個人資產管理系統",
+  "short_name": "WealthNote",
+  "description": "免費、無廣告、隱私優先的個人記帳、資產配置與投資績效管理系統",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#1e3a8a",
+  "lang": "zh-Hant-TW",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

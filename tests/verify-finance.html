@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <title>WealthNote 財務核心 10 組人工驗算測試</title>
+  <style>
+    body { font-family: system-ui, "Noto Sans TC", sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }
+    .pass { color: #047857; font-weight: 700; }
+    .fail { color: #b91c1c; font-weight: 700; }
+    li { margin-bottom: 0.4rem; }
+  </style>
+</head>
+<body>
+  <h1>WealthNote 財務核心 10 組人工驗算測試（PRD F5 / F1）</h1>
+  <p id="summary">執行中...</p>
+  <ol id="results"></ol>
+
+  <script type="module">
+    import {
+      calculateXIRR,
+      computeAccountBalances,
+      computeMonthlyReport,
+      computePortfolio
+    } from '../js/utils/finance.js';
+
+    const resultsEl = document.getElementById('results');
+    const summaryEl = document.getElementById('summary');
+    const refDate = new Date('2026-01-01T00:00:00Z');
+    let passed = 0;
+    let failed = 0;
+
+    function checkClose(actual, expected, tol = 0.01, label = '') {
+      if (actual === null || actual === undefined || Math.abs(actual - expected) >= tol) {
+        throw new Error(`${label}：預期 ${expected} ± ${tol}，實際 ${actual}`);
+      }
+    }
+
+    function runCase(name, fn) {
+      const li = document.createElement('li');
+      try {
+        fn();
+        passed += 1;
+        li.innerHTML = `<span class="pass">✅ PASS</span> — ${name}`;
+      } catch (err) {
+        failed += 1;
+        li.innerHTML = `<span class="fail">❌ FAIL</span> — ${name}（${err.message}）`;
+      }
+      resultsEl.appendChild(li);
+    }
+
+    runCase('案例 1：單筆買進持滿 1 年，上漲 20%（總報酬與 XIRR 皆 20.00%）', () => {
+      const { holdings } = computePortfolio(
+        [{ id: 't1', symbol: '0050', side: 'buy', quantity: 1000, price: 100, fee: 0, tax: 0, date: '2025-01-01T00:00:00Z' }],
+        { '0050': { close: 120, priceDate: '2026-01-01' } },
+        {},
+        refDate
+      );
+      checkClose(holdings[0].totalReturnPct, 20.0, 0.01, '總報酬率');
+      checkClose(holdings[0].xirrPct, 20.0, 0.01, 'XIRR');
+    });
+
+    runCase('案例 2：分批買進含手續費（平均成本法 110.1565、總報酬 18.01%）', () => {
+      const { holdings } = computePortfolio(
+        [
+          { id: 't1', symbol: '0050', side: 'buy', quantity: 1000, price: 100, fee: 142, tax: 0, date: '2025-01-01T00:00:00Z' },
+          { id: 't2', symbol: '0050', side: 'buy', quantity: 1000, price: 120, fee: 171, tax: 0, date: '2025-07-02T00:00:00Z' }
+        ],
+        { '0050': { close: 130, priceDate: '2026-01-01' } },
+        {},
+        refDate
+      );
+      checkClose(holdings[0].avgCost, 110.1565, 0.001, '平均成本');
+      checkClose(holdings[0].totalReturnPct, 18.0139, 0.01, '總報酬率');
+    });
+
+    runCase('案例 3：部分賣出含手續費與證交稅（已實現 9,685、未實現 14,950、總報酬 24.61%）', () => {
+      const { holdings } = computePortfolio(
+        [
+          { id: 't1', symbol: '2330', side: 'buy', quantity: 2000, price: 50, fee: 100, tax: 0, date: '2025-01-01T00:00:00Z' },
+          { id: 't2', symbol: '2330', side: 'sell', quantity: 1000, price: 60, fee: 85, tax: 180, date: '2025-07-02T00:00:00Z' }
+        ],
+        { '2330': { close: 65, priceDate: '2026-01-01' } },
+        {},
+        refDate
+      );
+      checkClose(holdings[0].realizedPnl, 9685, 0.01, '已實現損益');
+      checkClose(holdings[0].unrealizedPnl, 14950, 0.01, '未實現損益');
+      checkClose(holdings[0].totalReturnPct, 24.6104, 0.01, '總報酬率');
+    });
+
+    runCase('案例 4：全數出清（半年賺 10%，XIRR ≈ 21.07%）', () => {
+      const { holdings } = computePortfolio(
+        [
+          { id: 't1', symbol: '0056', side: 'buy', quantity: 1000, price: 30, fee: 0, tax: 0, date: '2025-01-01T00:00:00Z' },
+          { id: 't2', symbol: '0056', side: 'sell', quantity: 1000, price: 33, fee: 0, tax: 0, date: '2025-07-02T00:00:00Z' }
+        ],
+        {},
+        {},
+        refDate
+      );
+      checkClose(holdings[0].shares, 0, 0.001, '剩餘股數');
+      checkClose(holdings[0].xirrPct, (Math.pow(1.1, 365 / 182) - 1) * 100, 0.01, 'XIRR');
+    });
+
+    runCase('案例 5：現金股利含匯費（股利 4,990、總報酬 9.99%）', () => {
+      const { holdings } = computePortfolio(
+        [
+          { id: 't1', symbol: '00878', side: 'buy', quantity: 1000, price: 100, fee: 0, tax: 0, date: '2025-01-01T00:00:00Z' },
+          { id: 't2', symbol: '00878', side: 'cashDividend', quantity: 1, price: 5000, fee: 10, tax: 0, date: '2025-07-02T00:00:00Z' }
+        ],
+        { '00878': { close: 105, priceDate: '2026-01-01' } },
+        {},
+        refDate
+      );
+      checkClose(holdings[0].dividendIncome, 4990, 0.01, '股利');
+      checkClose(holdings[0].totalReturnPct, 9.99, 0.01, '總報酬率');
+    });
+
+    runCase('案例 6：股票股利配股（股數 1100、均價降至 20.00、報酬 25.00%）', () => {
+      const { holdings } = computePortfolio(
+        [
+          { id: 't1', symbol: '2884', side: 'buy', quantity: 1000, price: 22, fee: 0, tax: 0, date: '2025-01-01T00:00:00Z' },
+          { id: 't2', symbol: '2884', side: 'stockDividend', quantity: 100, price: 0, fee: 0, tax: 0, date: '2025-08-01T00:00:00Z' }
+        ],
+        { '2884': { close: 25, priceDate: '2026-01-01' } },
+        {},
+        refDate
+      );
+      checkClose(holdings[0].shares, 1100, 0.001, '股數');
+      checkClose(holdings[0].avgCost, 20.0, 0.001, '均價');
+      checkClose(holdings[0].totalReturnPct, 25.0, 0.01, '總報酬率');
+    });
+
+    runCase('案例 7：股票分割 1 拆 4（股數 4000、均價 50.00、報酬 10.00%）', () => {
+      const { holdings } = computePortfolio(
+        [
+          { id: 't1', symbol: '0050', side: 'buy', quantity: 1000, price: 200, fee: 0, tax: 0, date: '2025-01-01T00:00:00Z' },
+          { id: 't2', symbol: '0050', side: 'split', quantity: 1, price: 4, fee: 0, tax: 0, date: '2025-06-18T00:00:00Z' }
+        ],
+        { '0050': { close: 55, priceDate: '2026-01-01' } },
+        {},
+        refDate
+      );
+      checkClose(holdings[0].shares, 4000, 0.001, '股數');
+      checkClose(holdings[0].avgCost, 50.0, 0.001, '均價');
+      checkClose(holdings[0].totalReturnPct, 10.0, 0.01, '總報酬率');
+    });
+
+    runCase('案例 8：反分割合併 2 合 1（股數 1000、均價 20.00、報酬 -10.00%）', () => {
+      const { holdings } = computePortfolio(
+        [
+          { id: 't1', symbol: '2409', side: 'buy', quantity: 2000, price: 10, fee: 0, tax: 0, date: '2025-01-01T00:00:00Z' },
+          { id: 't2', symbol: '2409', side: 'split', quantity: 1, price: 0.5, fee: 0, tax: 0, date: '2025-09-01T00:00:00Z' }
+        ],
+        { '2409': { close: 18, priceDate: '2026-01-01' } },
+        {},
+        refDate
+      );
+      checkClose(holdings[0].shares, 1000, 0.001, '股數');
+      checkClose(holdings[0].avgCost, 20.0, 0.001, '均價');
+      checkClose(holdings[0].totalReturnPct, -10.0, 0.01, '總報酬率');
+    });
+
+    runCase('案例 9：複合事件（分批買進＋配股＋1 拆 2＋現金股利＋部分賣出，總報酬 28.82%）', () => {
+      const { holdings } = computePortfolio(
+        [
+          { id: 't1', symbol: 'TEST', side: 'buy', quantity: 1000, price: 100, fee: 0, tax: 0, date: '2024-01-01T00:00:00Z' },
+          { id: 't2', symbol: 'TEST', side: 'buy', quantity: 1000, price: 120, fee: 0, tax: 0, date: '2024-07-01T00:00:00Z' },
+          { id: 't3', symbol: 'TEST', side: 'stockDividend', quantity: 200, price: 0, fee: 0, tax: 0, date: '2024-09-01T00:00:00Z' },
+          { id: 't4', symbol: 'TEST', side: 'split', quantity: 1, price: 2, fee: 0, tax: 0, date: '2025-01-01T00:00:00Z' },
+          { id: 't5', symbol: 'TEST', side: 'cashDividend', quantity: 1, price: 4400, fee: 0, tax: 0, date: '2025-06-01T00:00:00Z' },
+          { id: 't6', symbol: 'TEST', side: 'sell', quantity: 1400, price: 60, fee: 0, tax: 0, date: '2025-10-01T00:00:00Z' }
+        ],
+        { TEST: { close: 65, priceDate: '2026-01-01' } },
+        {},
+        refDate
+      );
+      checkClose(holdings[0].shares, 3000, 0.001, '股數');
+      checkClose(holdings[0].realizedPnl, 14000, 0.01, '已實現');
+      checkClose(holdings[0].unrealizedPnl, 45000, 0.01, '未實現');
+      checkClose(holdings[0].totalReturnPct, 28.8182, 0.01, '總報酬率');
+    });
+
+    runCase('案例 10：多標的組合彙總（20.00% XIRR）＋ 轉帳不影響月報收支且帳戶餘額正確', () => {
+      const { summary } = computePortfolio(
+        [
+          { id: 'a1', symbol: '0050', side: 'buy', quantity: 1000, price: 100, fee: 0, tax: 0, date: '2025-01-01T00:00:00Z' },
+          { id: 'b1', symbol: '2330', side: 'buy', quantity: 100, price: 1000, fee: 0, tax: 0, date: '2025-01-01T00:00:00Z' }
+        ],
+        {
+          '0050': { close: 110, priceDate: '2026-01-01' },
+          '2330': { close: 130, priceDate: '2026-01-01' }
+        },
+        {},
+        refDate
+      );
+      checkClose(summary.totalReturnPct, 20.0, 0.01, '組合總報酬');
+      checkClose(summary.xirrPct, 20.0, 0.01, '組合 XIRR');
+
+      const accs = [
+        { id: 'bank', name: '銀行', type: 'checking', currency: 'TWD', openingBalance: 50000 },
+        { id: 'cash', name: '現金', type: 'cash', currency: 'TWD', openingBalance: 1000 }
+      ];
+      const txs = [
+        { id: 'x1', type: 'income', amount: 40000, currency: 'TWD', accountId: 'bank', categoryId: 'inc_salary', date: '2026-03-05' },
+        { id: 'x2', type: 'expense', amount: 1500, currency: 'TWD', accountId: 'cash', categoryId: 'exp_food', date: '2026-03-06' },
+        { id: 'x3', type: 'transfer', amount: 5000, currency: 'TWD', accountId: 'bank', toAccountId: 'cash', date: '2026-03-07' }
+      ];
+      const balances = computeAccountBalances(accs, txs, {});
+      checkClose(balances.find((a) => a.id === 'bank').balanceMinor, 85000, 0.01, '銀行餘額');
+      checkClose(balances.find((a) => a.id === 'cash').balanceMinor, 4500, 0.01, '現金餘額');
+      const report = computeMonthlyReport(txs, [], '2026-03', {});
+      checkClose(report.income, 40000, 0.01, '月報收入');
+      checkClose(report.expense, 1500, 0.01, '月報支出');
+    });
+
+    summaryEl.innerHTML = failed === 0
+      ? `<span class="pass">全部通過：${passed} / ${passed + failed} 組案例誤差皆小於 0.01 個百分點。</span>`
+      : `<span class="fail">失敗：${failed} 組（通過 ${passed} 組）</span>`;
+    window.__FINANCE_TEST_RESULT__ = { passed, failed };
+  </script>
+</body>
+</html>

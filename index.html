@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW" data-theme="light" data-color-scheme="tw">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="WealthNote 個人資產管理系統 — 免費、無廣告、隱私優先的記帳、資產配置與投資績效工具" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <title>WealthNote 個人資產管理系統</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/layout.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <div id="nav-root"></div>
+    <main id="main-content" class="main-content" aria-live="polite">
+      <div class="loading-screen">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>載入 WealthNote 中...</p>
+      </div>
+    </main>
+  </div>
+
+  <div id="fab-root"></div>
+  <div id="modal-root" aria-live="assertive"></div>
+  <div id="toast-root" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
