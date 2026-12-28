@@ -15,6 +15,7 @@ import {
 } from '../utils/format.js';
 import { renderDoughnutChart, renderLineChart } from '../components/charts.js';
 import { bindOnboardingEvents, renderOnboardingHtml } from '../components/onboarding.js';
+import { bindFxStatusBarEvents, renderFxStatusBarHtml } from '../components/fx-bar.js';
 import { renderAppFooterHtml } from '../components/nav.js';
 
 let trendRange = '1M'; // '1M' | '6M' | '1Y' | 'ALL'
@@ -114,6 +115,8 @@ export function renderDashboardPage(container) {
       </div>
 
       ${renderOnboardingHtml()}
+
+      ${renderFxStatusBarHtml()}
 
       <!-- 首頁嚴格精簡為 4 張核心卡片（N7 / UI 原則 #1） -->
       <div class="grid-2">
@@ -256,6 +259,7 @@ export function renderDashboardPage(container) {
   `;
 
   bindOnboardingEvents(container);
+  bindFxStatusBarEvents(container);
 
   // 繪製淨值走勢圖
   const lineCanvas = container.querySelector('#dash-networth-chart');

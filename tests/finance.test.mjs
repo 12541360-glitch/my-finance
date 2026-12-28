@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import {
+  calculateInstallment,
   calculateXIRR,
   computeAccountBalances,
   computeMonthlyReport,
+  computeNetWorthOverview,
   computePortfolio
 } from '../js/utils/finance.js';
+import { parseOpenErApiPayload } from '../js/services/fx.js';
 
 function assertClose(actual, expected, tolerance = 0.01, label = '') {
   assert.ok(
@@ -231,4 +234,90 @@ const refDate = new Date('2026-01-01T00:00:00Z');
   assert.equal(report.net, 38500, 'Case 10 monthly net');
 }
 
-console.log('✅ All 10 financial verification cases passed (tolerance < 0.01 percentage points)!');
+// 案例 11：分期試算（0% 零利率 與 6% 本息平均攤還）
+{
+  const zero = calculateInstallment({ principal: 36000, periods: 12, annualRatePct: 0 });
+  assertClose(zero.monthlyPayment, 3000, 0.01, 'Case 11 zero-rate monthly');
+  assertClose(zero.totalInterest, 0, 0.01, 'Case 11 zero-rate interest');
+  assertClose(zero.totalPayment, 36000, 0.01, 'Case 11 zero-rate total');
+  assert.equal(zero.schedule.length, 12, 'Case 11 zero-rate schedule count');
+  assertClose(zero.schedule[11].remainingPrincipal, 0, 0.01, 'Case 11 zero-rate final remaining');
+
+  // 本金 100,000、12 期、年利率 6%（月利率 0.5%）
+  // PMT = 100000 * 0.005 * 1.005^12 / (1.005^12 - 1) = 8606.643
+  // 總還款 = 103279.72，總利息 = 3279.72
+  const loan = calculateInstallment({ principal: 100000, periods: 12, annualRatePct: 6 });
+  assertClose(loan.monthlyPayment, 8606.64, 0.02, 'Case 11 6%-rate monthly');
+  assertClose(loan.totalPayment, 103279.72, 0.1, 'Case 11 6%-rate total');
+  assertClose(loan.totalInterest, 3279.72, 0.1, 'Case 11 6%-rate interest');
+  assertClose(loan.schedule[11].remainingPrincipal, 0, 0.01, 'Case 11 6%-rate final remaining');
+}
+
+// 案例 12：美股（MU，USD 計價）損益計算與匯率換算納入總資產與淨資產
+{
+  const trades = [
+    { id: 'u1', symbol: 'MU', name: 'Micron', market: 'US', currency: 'USD', side: 'buy', quantity: 10, price: 100, fee: 1.5, tax: 0, date: '2025-01-01T00:00:00Z' }
+  ];
+  const prices = {
+    MU: { close: 120, priceDate: '2026-01-01', source: '手動參考市價', isManual: true }
+  };
+  const fxRates = {
+    USDTWD: { pair: 'USDTWD', rate: 32.5, rateDate: '2026-01-01' }
+  };
+  const overview = computeNetWorthOverview([], [], trades, [], prices, fxRates, refDate);
+  const h = overview.portfolio.holdings[0];
+  // 成本 = 10 * 100 + 1.5 = 1001.5 USD；市值 = 1200 USD；未實現 = +198.5 USD
+  assertClose(h.costBasis, 1001.5, 0.01, 'Case 12 MU USD costBasis');
+  assertClose(h.marketValue, 1200, 0.01, 'Case 12 MU USD marketValue');
+  assertClose(h.unrealizedPnl, 198.5, 0.01, 'Case 12 MU USD unrealizedPnl');
+  // 折合 TWD = 1200 * 32.5 = 39,000
+  assertClose(h.marketValueTwd, 39000, 1, 'Case 12 MU TWD marketValue');
+  assertClose(overview.totalAssets, 39000, 1, 'Case 12 totalAssets includes MU');
+  assertClose(overview.netWorth, 39000, 1, 'Case 12 netWorth includes MU');
+  assert.ok(
+    overview.usedFxDates.some((f) => f.currency === 'USD' && f.rate === 32.5 && f.rateDate === '2026-01-01'),
+    'Case 12 usedFxDates includes US stock USD rate'
+  );
+}
+
+// 案例 13：多外幣資產（USD / JPY / EUR）即時匯率與退回預設匯率換算總資產
+{
+  const accs = [
+    { id: 'a_usd', name: '美元活存', type: 'fx', currency: 'USD', openingBalance: 100000, includeInNetWorth: true }, // 1000.00 USD
+    { id: 'a_jpy', name: '日幣活存', type: 'fx', currency: 'JPY', openingBalance: 100000, includeInNetWorth: true }  // 100,000 JPY
+  ];
+  const manualAssets = [
+    { id: 'm_eur', name: '歐元現鈔', type: 'fx_asset', currency: 'EUR', value: 50000 } // 500.00 EUR
+  ];
+  const liveFx = {
+    USDTWD: { pair: 'USDTWD', rate: 31.5, rateDate: '2026-12-28' },
+    JPYTWD: { pair: 'JPYTWD', rate: 0.21, rateDate: '2026-12-28' },
+    EURTWD: { pair: 'EURTWD', rate: 35.0, rateDate: '2026-12-28' }
+  };
+  // 1000*31.5 + 100000*0.21 + 500*35.0 = 31,500 + 21,000 + 17,500 = 70,000
+  const liveOverview = computeNetWorthOverview(accs, [], [], manualAssets, {}, liveFx, refDate);
+  assert.equal(liveOverview.totalAssets, 70000, 'Case 13 live FX multi-currency totalAssets');
+  assert.equal(liveOverview.netWorth, 70000, 'Case 13 live FX multi-currency netWorth');
+
+  // 退回預設匯率（USD 32.0、JPY 0.215、EUR 34.8）
+  // 1000*32 + 100000*0.215 + 500*34.8 = 32,000 + 21,500 + 17,400 = 70,900
+  const fallbackOverview = computeNetWorthOverview(accs, [], [], manualAssets, {}, {}, refDate);
+  assert.equal(fallbackOverview.totalAssets, 70900, 'Case 13 fallback FX multi-currency totalAssets');
+}
+
+// 案例 14：open.er-api.com 匯率 API 解析與反算驗證
+{
+  const parsed = parseOpenErApiPayload({
+    result: 'success',
+    time_last_update_unix: 1766880000,
+    base_code: 'TWD',
+    rates: { TWD: 1, USD: 0.03125, JPY: 4.6511628, EUR: 0.0285714, HKD: 0.2439024 }
+  });
+  assertClose(parsed.ratesMap.USDTWD.rate, 32.0, 0.001, 'Case 14 USD rate inversion');
+  assertClose(parsed.ratesMap.JPYTWD.rate, 0.215, 0.001, 'Case 14 JPY rate inversion');
+  assertClose(parsed.ratesMap.EURTWD.rate, 35.0, 0.001, 'Case 14 EUR rate inversion');
+  assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(parsed.rateDate), 'Case 14 rateDate ISO format');
+  assert.throws(() => parseOpenErApiPayload({ result: 'error' }), 'Case 14 throws on error payload');
+}
+
+console.log('✅ All 14 financial verification cases passed!');

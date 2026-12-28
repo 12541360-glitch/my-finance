@@ -2,7 +2,7 @@
 <html lang="zh-Hant-TW">
 <head>
   <meta charset="UTF-8" />
-  <title>WealthNote 財務核心 10 組人工驗算測試</title>
+  <title>WealthNote 財務核心 14 組人工驗算測試</title>
   <style>
     body { font-family: system-ui, "Noto Sans TC", sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }
     .pass { color: #047857; font-weight: 700; }
@@ -11,17 +11,20 @@
   </style>
 </head>
 <body>
-  <h1>WealthNote 財務核心 10 組人工驗算測試（PRD F5 / F1）</h1>
+  <h1>WealthNote 財務核心 14 組人工驗算測試（PRD F5 / F1 / 分期 / 美股外幣匯率）</h1>
   <p id="summary">執行中...</p>
   <ol id="results"></ol>
 
   <script type="module">
     import {
+      calculateInstallment,
       calculateXIRR,
       computeAccountBalances,
       computeMonthlyReport,
+      computeNetWorthOverview,
       computePortfolio
     } from '../js/utils/finance.js';
+    import { parseOpenErApiPayload } from '../js/services/fx.js';
 
     const resultsEl = document.getElementById('results');
     const summaryEl = document.getElementById('summary');
@@ -212,6 +215,57 @@
       const report = computeMonthlyReport(txs, [], '2026-03', {});
       checkClose(report.income, 40000, 0.01, '月報收入');
       checkClose(report.expense, 1500, 0.01, '月報支出');
+    });
+
+    runCase('案例 11：分期試算（0% 零利率與 6% 本息平均攤還）', () => {
+      const zero = calculateInstallment({ principal: 36000, periods: 12, annualRatePct: 0 });
+      checkClose(zero.monthlyPayment, 3000, 0.01, '零利率每期');
+      checkClose(zero.totalInterest, 0, 0.01, '零利率總利息');
+      const loan = calculateInstallment({ principal: 100000, periods: 12, annualRatePct: 6 });
+      checkClose(loan.monthlyPayment, 8606.64, 0.02, '6% 每期');
+      checkClose(loan.totalInterest, 3279.72, 0.1, '6% 總利息');
+    });
+
+    runCase('案例 12：美股 MU（USD 計價）損益計算與匯率折算總資產', () => {
+      const overview = computeNetWorthOverview(
+        [],
+        [],
+        [{ id: 'u1', symbol: 'MU', market: 'US', currency: 'USD', side: 'buy', quantity: 10, price: 100, fee: 1.5, tax: 0, date: '2025-01-01T00:00:00Z' }],
+        [],
+        { MU: { close: 120, priceDate: '2026-01-01', isManual: true } },
+        { USDTWD: { pair: 'USDTWD', rate: 32.5, rateDate: '2026-01-01' } },
+        refDate
+      );
+      checkClose(overview.portfolio.holdings[0].unrealizedPnl, 198.5, 0.01, 'MU 未實現(USD)');
+      checkClose(overview.totalAssets, 39000, 1, 'MU 折合總資產(TWD)');
+    });
+
+    runCase('案例 13：外幣資產（USD／JPY／EUR）即時匯率與退回預設匯率換算', () => {
+      const accs = [
+        { id: 'a_usd', name: '美元活存', type: 'fx', currency: 'USD', openingBalance: 100000, includeInNetWorth: true },
+        { id: 'a_jpy', name: '日幣活存', type: 'fx', currency: 'JPY', openingBalance: 100000, includeInNetWorth: true }
+      ];
+      const assets = [{ id: 'm_eur', name: '歐元現鈔', type: 'fx_asset', currency: 'EUR', value: 50000 }];
+      const live = computeNetWorthOverview(accs, [], [], assets, {}, {
+        USDTWD: { pair: 'USDTWD', rate: 31.5, rateDate: '2026-12-28' },
+        JPYTWD: { pair: 'JPYTWD', rate: 0.21, rateDate: '2026-12-28' },
+        EURTWD: { pair: 'EURTWD', rate: 35.0, rateDate: '2026-12-28' }
+      }, refDate);
+      checkClose(live.totalAssets, 70000, 1, '即時匯率總資產');
+      const fallback = computeNetWorthOverview(accs, [], [], assets, {}, {}, refDate);
+      checkClose(fallback.totalAssets, 70900, 1, '退回預設匯率總資產');
+    });
+
+    runCase('案例 14：open.er-api.com 匯率 API 解析與反算驗證', () => {
+      const parsed = parseOpenErApiPayload({
+        result: 'success',
+        time_last_update_unix: 1766880000,
+        base_code: 'TWD',
+        rates: { TWD: 1, USD: 0.03125, JPY: 4.6511628, EUR: 0.0285714 }
+      });
+      checkClose(parsed.ratesMap.USDTWD.rate, 32.0, 0.001, 'USD 反算匯率');
+      checkClose(parsed.ratesMap.JPYTWD.rate, 0.215, 0.001, 'JPY 反算匯率');
+      checkClose(parsed.ratesMap.EURTWD.rate, 35.0, 0.001, 'EUR 反算匯率');
     });
 
     summaryEl.innerHTML = failed === 0

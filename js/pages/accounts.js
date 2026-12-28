@@ -25,6 +25,7 @@ import {
   toMinor
 } from '../utils/format.js';
 import { renderAppFooterHtml } from '../components/nav.js';
+import { bindFxStatusBarEvents, renderFxStatusBarHtml } from '../components/fx-bar.js';
 
 let showArchived = false;
 
@@ -70,7 +71,7 @@ export function renderAccountsPage(container) {
       <div class="page-header">
         <div>
           <h1 class="page-title">帳戶管理</h1>
-          <p class="page-subtitle">整合銀行存款、現金、券商、信用卡與貸款帳戶，餘額由交易即時推算。</p>
+          <p class="page-subtitle">整合台幣與外幣存款（USD／JPY／EUR 等）、現金、券商、信用卡與貸款帳戶，餘額由交易即時推算。</p>
         </div>
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
           <a href="#/allocation" class="btn btn-secondary">🥧 查看資產配置</a>
@@ -78,6 +79,8 @@ export function renderAccountsPage(container) {
           <button type="button" id="btn-add-account" class="btn btn-primary">＋ 新增帳戶</button>
         </div>
       </div>
+
+      ${renderFxStatusBarHtml({ compact: true })}
 
       <div class="grid-3">
         <div class="card">
@@ -203,7 +206,14 @@ export function renderAccountsPage(container) {
                             <td>${escapeHtml(manualTypeMap[a.type] || '其他資產')}</td>
                             <td class="text-secondary num">${formatDateISO(a.valuedAt)}</td>
                             <td class="right num">${formatMoney(a.value || 0, a.currency || 'TWD')}</td>
-                            <td class="right num" style="font-weight:700;">${formatTwd(fx.twd)}</td>
+                            <td class="right num" style="font-weight:700;">
+                              ${formatTwd(fx.twd)}
+                              ${
+                                (a.currency || 'TWD') !== 'TWD'
+                                  ? `<div class="text-xs text-muted">匯率 ${fx.rate}${fx.rateDate ? `（${fx.rateDate}）` : '（預設參考）'}</div>`
+                                  : ''
+                              }
+                            </td>
                             <td class="right" style="white-space:nowrap;">
                               <button type="button" class="btn btn-ghost btn-sm" data-edit-asset="${a.id}">編輯</button>
                               <button type="button" class="btn btn-ghost btn-sm" data-del-asset="${a.id}">刪除</button>
@@ -221,6 +231,8 @@ export function renderAccountsPage(container) {
       ${renderAppFooterHtml()}
     </div>
   `;
+
+  bindFxStatusBarEvents(container);
 
   container.querySelector('#toggle-archived')?.addEventListener('change', (e) => {
     showArchived = e.target.checked;
@@ -332,6 +344,7 @@ export function openAccountModal(existing = null, onSaved = null) {
           <div class="form-group">
             <label class="form-label" for="acc-opening">期初餘額</label>
             <input class="form-input num" id="acc-opening" name="openingBalance" type="number" step="any" value="${initMajor}" />
+            <div class="form-hint" id="acc-twd-preview" style="display:none;color:var(--brand-primary);font-weight:600;"></div>
             <div class="form-hint" id="acc-opening-hint">負債帳戶（信用卡／貸款）欠款請輸入負數，例如 -50000；若輸入正數系統會於送出前提示或維持設定。</div>
           </div>
 
@@ -358,6 +371,33 @@ export function openAccountModal(existing = null, onSaved = null) {
   modalRoot.querySelector('#acc-modal-backdrop').addEventListener('click', (e) => {
     if (e.target.id === 'acc-modal-backdrop') close();
   });
+
+  const typeSelect = modalRoot.querySelector('#acc-type');
+  const curSelect = modalRoot.querySelector('#acc-currency');
+  const openingInput = modalRoot.querySelector('#acc-opening');
+  const previewEl = modalRoot.querySelector('#acc-twd-preview');
+
+  function updateAccTwdPreview() {
+    const cur = curSelect.value;
+    const major = Number(openingInput.value) || 0;
+    if (cur === 'TWD') {
+      previewEl.style.display = 'none';
+      return;
+    }
+    const fx = convertMinorToTwd(toMinor(major, cur), cur, state.fxRates);
+    previewEl.style.display = 'block';
+    previewEl.textContent = `即時換算約 ${formatTwd(fx.twd)}（${cur}/TWD = ${fx.rate}，${fx.rateDate ? `日期 ${fx.rateDate}` : '預設參考匯率'}）`;
+  }
+
+  typeSelect.addEventListener('change', () => {
+    if (typeSelect.value === 'fx' && curSelect.value === 'TWD' && !isEdit) {
+      curSelect.value = 'USD';
+    }
+    updateAccTwdPreview();
+  });
+  curSelect.addEventListener('change', updateAccTwdPreview);
+  openingInput.addEventListener('input', updateAccTwdPreview);
+  updateAccTwdPreview();
 
   modalRoot.querySelector('#account-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -505,6 +545,7 @@ function openManualAssetModal(existing = null) {
             <div class="form-group">
               <label class="form-label" for="asset-value">目前估值 *</label>
               <input class="form-input num" id="asset-value" name="value" type="number" step="any" min="0" required value="${initMajor}" />
+              <div class="form-hint" id="asset-twd-preview" style="display:none;color:var(--brand-primary);font-weight:600;"></div>
             </div>
             <div class="form-group">
               <label class="form-label" for="asset-date">估值日期</label>
@@ -538,6 +579,33 @@ function openManualAssetModal(existing = null) {
   modalRoot.querySelector('#asset-modal-backdrop').addEventListener('click', (e) => {
     if (e.target.id === 'asset-modal-backdrop') close();
   });
+
+  const assetTypeSel = modalRoot.querySelector('#asset-type');
+  const assetCurSel = modalRoot.querySelector('#asset-currency');
+  const assetValInput = modalRoot.querySelector('#asset-value');
+  const assetPreviewEl = modalRoot.querySelector('#asset-twd-preview');
+
+  function updateAssetTwdPreview() {
+    const cur = assetCurSel.value;
+    const major = Number(assetValInput.value) || 0;
+    if (cur === 'TWD') {
+      assetPreviewEl.style.display = 'none';
+      return;
+    }
+    const fx = convertMinorToTwd(toMinor(major, cur), cur, state.fxRates);
+    assetPreviewEl.style.display = 'block';
+    assetPreviewEl.textContent = `折合 ${formatTwd(fx.twd)}（${cur}/TWD = ${fx.rate}）`;
+  }
+
+  assetTypeSel.addEventListener('change', () => {
+    if (assetTypeSel.value === 'fx_asset' && assetCurSel.value === 'TWD' && !isEdit) {
+      assetCurSel.value = 'USD';
+    }
+    updateAssetTwdPreview();
+  });
+  assetCurSel.addEventListener('change', updateAssetTwdPreview);
+  assetValInput.addEventListener('input', updateAssetTwdPreview);
+  updateAssetTwdPreview();
 
   modalRoot.querySelector('#manual-asset-form').addEventListener('submit', async (e) => {
     e.preventDefault();

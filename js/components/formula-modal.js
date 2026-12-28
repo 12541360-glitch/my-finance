@@ -89,23 +89,35 @@ export function openFormulaModal({ title, formula, substitution, resultText, pri
 }
 
 export function buildHoldingFormulaPayload(holding, metric) {
-  const priceDesc = `${formatNumber(holding.currentPrice, 2)} ${holding.currency}｜日期：${holding.priceDate || '無'}｜來源：${holding.priceSource}`;
+  const fxNote =
+    holding.currency !== 'TWD'
+      ? `｜匯率：${holding.currency}/TWD = ${holding.fxRate}（${holding.fxRateDate ? `日期 ${holding.fxRateDate}` : '預設參考匯率'}）`
+      : '';
+  const priceDesc = `${formatNumber(holding.currentPrice, 2)} ${holding.currency}｜日期：${holding.priceDate || '無'}｜來源：${holding.priceSource}${fxNote}`;
   if (metric === 'unrealized') {
+    const origPnl =
+      holding.currency !== 'TWD'
+        ? `${holding.unrealizedPnl > 0 ? '+' : ''}${formatNumber(holding.unrealizedPnl, 2)} ${holding.currency} ≈ `
+        : '';
     return {
       title: `${holding.symbol} 未實現損益`,
       formula: '未實現損益 = (持有股數 × 參考價) − 平均持有成本',
-      substitution: `(${formatNumber(holding.shares, 4)} × ${formatNumber(holding.currentPrice, 2)}) − ${formatNumber(holding.costBasis, 2)}`,
-      resultText: `${formatTwd(holding.unrealizedPnlTwd, { signed: true })}（${formatPercent(holding.unrealizedReturnPct, { signed: true })}）`,
+      substitution: `(${formatNumber(holding.shares, 4)} × ${formatNumber(holding.currentPrice, 2)}) − ${formatNumber(holding.costBasis, 2)} ${holding.currency}`,
+      resultText: `${origPnl}${formatTwd(holding.unrealizedPnlTwd, { signed: true })}（${formatPercent(holding.unrealizedReturnPct, { signed: true })}）`,
       priceInfo: priceDesc,
       trades: holding.trades
     };
   }
   if (metric === 'totalReturn') {
+    const origTotal =
+      holding.currency !== 'TWD'
+        ? `${holding.totalPnl > 0 ? '+' : ''}${formatNumber(holding.totalPnl, 2)} ${holding.currency} ≈ `
+        : '';
     return {
       title: `${holding.symbol} 總報酬率`,
       formula: '總報酬率 = (未實現損益 + 已實現損益 + 現金股利) ÷ 累計買進總投入 × 100%',
       substitution: `(${formatNumber(holding.unrealizedPnl, 2)} + ${formatNumber(holding.realizedPnl, 2)} + ${formatNumber(holding.dividendIncome, 2)}) ÷ ${formatNumber(holding.totalBuyOutflow, 2)} × 100%`,
-      resultText: `${formatPercent(holding.totalReturnPct, { signed: true })}（總損益 ${formatTwd(holding.totalPnlTwd, { signed: true })}）`,
+      resultText: `${formatPercent(holding.totalReturnPct, { signed: true })}（總損益 ${origTotal}${formatTwd(holding.totalPnlTwd, { signed: true })}）`,
       priceInfo: priceDesc,
       trades: holding.trades
     };

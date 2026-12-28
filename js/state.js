@@ -20,6 +20,14 @@ export const state = {
   snapshots: [],
   marketPrices: {},
   fxRates: {},
+  fxStatus: {
+    loading: false,
+    isFallback: true,
+    lastUpdatedDate: null,
+    fetchedAt: null,
+    source: '內建預設匯率',
+    error: null
+  },
   dataLoaded: false,
   online: typeof navigator !== 'undefined' ? navigator.onLine : true,
   selectedMonth: formatYearMonth(new Date()),
@@ -70,6 +78,14 @@ export function resetUserData() {
   state.snapshots = [];
   state.marketPrices = {};
   state.fxRates = {};
+  state.fxStatus = {
+    loading: false,
+    isFallback: true,
+    lastUpdatedDate: null,
+    fetchedAt: null,
+    source: '內建預設匯率',
+    error: null
+  };
   state.dataLoaded = false;
   notify();
 }

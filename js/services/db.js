@@ -20,6 +20,7 @@ import {
   DEFAULT_SETTINGS
 } from '../utils/defaults.js';
 import { toDate } from '../utils/format.js';
+import { initFxRates } from './fx.js';
 
 function userDocRef(uid) {
   return doc(db, 'users', uid);
@@ -137,11 +138,16 @@ export async function loadAllUserData(uid) {
     .map((d) => ({ id: d.id, ...d.data() }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  // 公用市場報價與匯率（唯讀，若無資料或權限錯誤時不阻塞個人資料顯示）
-  const [marketPrices, fxRates] = await Promise.all([
+  // 公用市場報價與即時公開匯率（若 API 失敗則退回預設匯率並於介面提示）
+  const [publicPrices, fxInit] = await Promise.all([
     loadPublicMarketPrices(trades),
-    loadPublicFxRates()
+    initFxRates()
   ]);
+
+  const customPrices = settings?.customPrices && typeof settings.customPrices === 'object'
+    ? settings.customPrices
+    : {};
+  const marketPrices = { ...publicPrices, ...customPrices };
 
   setState({
     profile,
@@ -154,9 +160,14 @@ export async function loadAllUserData(uid) {
     allocationTarget,
     snapshots,
     marketPrices,
-    fxRates,
+    fxRates: fxInit.fxRates,
+    fxStatus: fxInit.fxStatus,
     dataLoaded: true
   });
+
+  if (fxInit.fxStatus?.error) {
+    showToast(fxInit.fxStatus.error, 'error');
+  }
 }
 
 async function loadPublicMarketPrices(trades) {
@@ -178,31 +189,69 @@ async function loadPublicMarketPrices(trades) {
   return result;
 }
 
-async function loadPublicFxRates() {
-  const result = {};
-  try {
-    const snap = await getDocs(collection(db, 'fxRates'));
-    snap.forEach((d) => {
-      result[d.id] = { pair: d.id, ...d.data() };
-    });
-  } catch (_) {
-    // 尚無匯率資料或離線時使用內建參考匯率並明確標示
-  }
-  return result;
-}
-
 export async function refreshMarketPrice(symbol) {
   const sym = String(symbol || '').trim().toUpperCase();
   if (!sym) return null;
   try {
     const snap = await getDoc(doc(db, 'marketPrices', sym));
     if (snap.exists()) {
-      const next = { ...state.marketPrices, [sym]: { symbol: sym, ...snap.data() } };
+      const custom = state.settings?.customPrices?.[sym];
+      const entry = custom || { symbol: sym, ...snap.data() };
+      const next = { ...state.marketPrices, [sym]: entry };
       setState({ marketPrices: next });
       return next[sym];
     }
   } catch (_) {}
   return null;
+}
+
+/**
+ * 儲存或清除使用者手動更新之標的參考市價（如美股 MU 等尚無公用報價之標的）
+ * 存放於 users/{uid}.settings.customPrices，符合既有安全規則
+ */
+export async function saveCustomMarketPrice(symbol, closePrice, priceDate, currency = 'USD') {
+  const sym = String(symbol || '').trim().toUpperCase();
+  if (!sym) throw new Error('無效的標的代號');
+  const numPrice = Number(closePrice);
+  if (!Number.isFinite(numPrice) || numPrice <= 0) {
+    throw new Error('參考市價必須大於 0');
+  }
+
+  const entry = {
+    symbol: sym,
+    close: numPrice,
+    priceDate,
+    currency,
+    source: '手動參考市價',
+    isManual: true
+  };
+  const nextCustom = { ...(state.settings?.customPrices || {}), [sym]: entry };
+  const nextSettings = { ...state.settings, customPrices: nextCustom };
+  const nextPrices = { ...state.marketPrices, [sym]: entry };
+
+  setState({ settings: nextSettings, marketPrices: nextPrices });
+  const uid = state.user?.uid;
+  if (uid) {
+    await safeWrite(updateDoc(userDocRef(uid), { settings: nextSettings }));
+  }
+  return entry;
+}
+
+export async function clearCustomMarketPrice(symbol) {
+  const sym = String(symbol || '').trim().toUpperCase();
+  if (!sym) return;
+  const nextCustom = { ...(state.settings?.customPrices || {}) };
+  delete nextCustom[sym];
+  const nextSettings = { ...state.settings, customPrices: nextCustom };
+  const nextPrices = { ...state.marketPrices };
+  delete nextPrices[sym];
+
+  setState({ settings: nextSettings, marketPrices: nextPrices });
+  const uid = state.user?.uid;
+  if (uid) {
+    await safeWrite(updateDoc(userDocRef(uid), { settings: nextSettings }));
+  }
+  await refreshMarketPrice(sym);
 }
 
 /* ---------------- Settings ---------------- */
@@ -378,8 +427,8 @@ export async function saveTrade(tradeData, id = null) {
     side: tradeData.side,
     quantity: Number(tradeData.quantity) || 0,
     price: Number(tradeData.price) || 0,
-    fee: Math.max(0, Math.round(Number(tradeData.fee) || 0)),
-    tax: Math.max(0, Math.round(Number(tradeData.tax) || 0)),
+    fee: Math.max(0, Number((Number(tradeData.fee) || 0).toFixed(2))),
+    tax: Math.max(0, Number((Number(tradeData.tax) || 0).toFixed(2))),
     date: Timestamp.fromDate(toDate(tradeData.date)),
     note: (tradeData.note || '').trim(),
     updatedAt: Timestamp.now()

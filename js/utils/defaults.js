@@ -25,6 +25,7 @@ export const ACCOUNT_TYPES = [
 export const ACCOUNT_TYPE_MAP = Object.fromEntries(ACCOUNT_TYPES.map((t) => [t.id, t]));
 
 export const MANUAL_ASSET_TYPES = [
+  { id: 'fx_asset', label: '外幣資產', allocationClass: 'cash' },
   { id: 'property', label: '不動產', allocationClass: 'property' },
   { id: 'insurance', label: '儲蓄型保險', allocationClass: 'insurance' },
   { id: 'bond', label: '債券／定存單', allocationClass: 'bond' },
@@ -104,5 +105,6 @@ export const DEFAULT_SETTINGS = {
   theme: 'system',          // system | light | dark
   colorScheme: 'tw',        // tw (紅漲綠跌) | intl (綠漲紅跌)
   driftThreshold: 5,        // 百分點
-  onboardingDismissed: false
+  onboardingDismissed: false,
+  customPrices: {}          // 使用者手動更新之標的參考價 { [symbol]: { close, priceDate, currency, source, isManual } }
 };

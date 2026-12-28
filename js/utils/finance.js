@@ -284,10 +284,11 @@ export function computePortfolio(trades = [], marketPrices = {}, fxRates = {}, r
   for (const rec of bySymbol.values()) {
     const mp = marketPrices[rec.symbol];
     const hasOfficialPrice = Boolean(mp && Number(mp.close) > 0);
+    const isManualPrice = Boolean(hasOfficialPrice && mp.isManual);
     const currentPrice = hasOfficialPrice ? Number(mp.close) : rec.lastTradePrice;
     const priceDate = hasOfficialPrice ? mp.priceDate || null : rec.lastTradeDate;
     const priceSource = hasOfficialPrice
-      ? mp.source || '公開市場收盤價'
+      ? mp.source || (isManualPrice ? '手動參考市價' : '公開市場收盤價')
       : '尚無官方收盤價（暫以最近成交價估算）';
     const isEstimated = !hasOfficialPrice;
     const stale = hasOfficialPrice ? isPriceStale(priceDate, refDate) : true;
@@ -306,10 +307,11 @@ export function computePortfolio(trades = [], marketPrices = {}, fxRates = {}, r
     const xirr = calculateXIRR(holdingCashflows);
 
     // 換算為基準幣別 TWD（用於總覽與跨幣別彙總）
-    const fxRate =
+    const fxInfo =
       rec.currency === 'TWD'
-        ? 1
-        : convertMinorToTwd(100, rec.currency, fxRates).rate;
+        ? { rate: 1, rateDate: null, isFallback: false }
+        : convertMinorToTwd(100, rec.currency, fxRates);
+    const fxRate = fxInfo.rate;
 
     const marketValueTwd = Math.round(marketValue * fxRate);
     const costBasisTwd = Math.round(rec.costBasis * fxRate);
@@ -343,7 +345,11 @@ export function computePortfolio(trades = [], marketPrices = {}, fxRates = {}, r
       priceDate,
       priceSource,
       isEstimated,
+      isManualPrice,
       isStale: stale,
+      fxRate,
+      fxRateDate: fxInfo.rateDate,
+      fxIsFallback: fxInfo.isFallback,
       marketValue,
       unrealizedPnl,
       unrealizedReturnPct,
@@ -447,6 +453,15 @@ export function computeNetWorthOverview(
   }
 
   // 加入投資持股現值（依 trades 計算，不重複計入券商交割現金）
+  for (const h of portfolio.holdings) {
+    if (h.shares > 0 && h.currency && h.currency !== 'TWD') {
+      usedFxDates.set(h.currency, {
+        rate: h.fxRate,
+        rateDate: h.fxRateDate,
+        isFallback: h.fxIsFallback
+      });
+    }
+  }
   if (portfolio.summary.marketValueTwd > 0) {
     totalAssets += portfolio.summary.marketValueTwd;
     byClass.stock = (byClass.stock || 0) + portfolio.summary.marketValueTwd;
@@ -658,5 +673,64 @@ export function computeAllocation(
     byMarket: toRows(marketMap),
     byHorizon: toRows(horizonMap, (k) => horizonLabels[k] || k),
     driftedClasses: byClassRows.filter((r) => r.isDrifted)
+  };
+}
+
+/**
+ * 分期試算（本息平均攤還法 / 0% 零利率分期）
+ * @param {{ principal: number, periods: number, annualRatePct?: number }} params
+ * @returns {object|null}
+ */
+export function calculateInstallment({ principal, periods, annualRatePct = 0 }) {
+  const P = Number(principal);
+  const n = Math.floor(Number(periods));
+  const R = Number(annualRatePct);
+
+  if (!Number.isFinite(P) || P <= 0) return null;
+  if (!Number.isInteger(n) || n < 1 || n > 600) return null;
+  if (!Number.isFinite(R) || R < 0 || R > 200) return null;
+
+  const monthlyRate = R / 100 / 12;
+  let monthlyPayment;
+  if (monthlyRate === 0) {
+    monthlyPayment = P / n;
+  } else {
+    const factor = Math.pow(1 + monthlyRate, n);
+    monthlyPayment = (P * monthlyRate * factor) / (factor - 1);
+  }
+
+  const totalPayment = monthlyPayment * n;
+  const totalInterest = Math.max(0, totalPayment - P);
+  const interestRatioPct = (totalInterest / P) * 100;
+
+  // 產出各期攤還明細（上限 360 期避免龐大計算）
+  const schedule = [];
+  if (n <= 360) {
+    let remaining = P;
+    for (let i = 1; i <= n; i += 1) {
+      const interestPart = monthlyRate === 0 ? 0 : remaining * monthlyRate;
+      const principalPart = i === n ? remaining : monthlyPayment - interestPart;
+      const payment = i === n ? principalPart + interestPart : monthlyPayment;
+      remaining = Math.max(0, remaining - principalPart);
+      schedule.push({
+        period: i,
+        payment,
+        principalPart,
+        interestPart,
+        remainingPrincipal: i === n ? 0 : remaining
+      });
+    }
+  }
+
+  return {
+    principal: P,
+    periods: n,
+    annualRatePct: R,
+    monthlyRate,
+    monthlyPayment,
+    totalInterest,
+    totalPayment,
+    interestRatioPct,
+    schedule
   };
 }

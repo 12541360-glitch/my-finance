@@ -18,6 +18,7 @@ import { renderTransactionsPage } from './pages/transactions.js';
 import { renderAccountsPage } from './pages/accounts.js';
 import { renderAllocationPage } from './pages/allocation.js';
 import { renderPortfolioPage } from './pages/portfolio.js';
+import { renderToolsPage } from './pages/tools.js';
 import { renderSettingsPage } from './pages/settings.js';
 
 const mainEl = document.getElementById('main-content');
@@ -81,6 +82,9 @@ function renderApp() {
       break;
     case '/portfolio':
       renderPortfolioPage(mainEl);
+      break;
+    case '/tools':
+      renderToolsPage(mainEl);
       break;
     case '/settings':
       renderSettingsPage(mainEl);

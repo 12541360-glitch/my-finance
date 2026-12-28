@@ -24,9 +24,9 @@ service cloud.firestore {
         && d.date is timestamp
         && d.quantity is number
         && d.price is number
-        && d.fee is int
+        && d.fee is number
         && d.fee >= 0
-        && d.tax is int
+        && d.tax is number
         && d.tax >= 0;
     }
 
