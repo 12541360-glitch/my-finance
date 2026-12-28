@@ -2,6 +2,7 @@ import { state } from '../state.js';
 import { upsertDailySnapshot } from '../services/db.js';
 import {
   computeAllocation,
+  computeBudgetStatus,
   computeMonthlyReport,
   computeNetWorthOverview
 } from '../utils/finance.js';
@@ -73,6 +74,13 @@ export function renderDashboardPage(container) {
 
   const currentYm = formatYearMonth(new Date());
   const monthly = computeMonthlyReport(state.transactions, state.categories, currentYm, state.fxRates);
+  const budgetStatus = computeBudgetStatus(
+    state.transactions,
+    state.categories,
+    state.budgets,
+    currentYm,
+    state.fxRates
+  );
   const allocation = computeAllocation(overview, state.assets, state.allocationTarget, state.fxRates);
 
   const prevSnap = findPrevMonthSnapshot(state.snapshots, overview.netWorth);
@@ -87,6 +95,22 @@ export function renderDashboardPage(container) {
   const typeEntries = Object.entries(overview.byTypeLabel).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
 
   const alerts = [];
+  for (const over of budgetStatus.overItems) {
+    alerts.push({
+      level: 'danger',
+      text: `預算超支警示：「${over.name}」本月已支出 ${formatTwd(over.spent)}，超過預算 ${formatTwd(over.budget)}（使用率 ${over.usagePct.toFixed(1)}%，超支 ${formatTwd(over.overAmount)}）。`,
+      actionHref: '#/budget',
+      actionLabel: '檢視預算'
+    });
+  }
+  for (const warn of budgetStatus.warningItems) {
+    alerts.push({
+      level: 'warning',
+      text: `預算提醒：「${warn.name}」本月已支出 ${formatTwd(warn.spent)}／預算 ${formatTwd(warn.budget)}（使用率 ${warn.usagePct.toFixed(1)}%，已達 80% 提醒門檻）。`,
+      actionHref: '#/budget',
+      actionLabel: '檢視預算'
+    });
+  }
   for (const drifted of allocation.driftedClasses) {
     alerts.push({
       level: 'warning',
@@ -209,6 +233,47 @@ export function renderDashboardPage(container) {
                 ? `<div class="text-xs text-muted">最高支出類別：${escapeHtml(monthly.expenseBreakdown[0].icon)} ${escapeHtml(monthly.expenseBreakdown[0].name)}（${formatTwd(monthly.expenseBreakdown[0].amount)}，${monthly.expenseBreakdown[0].pct.toFixed(1)}%）</div>`
                 : `<div class="text-xs text-muted">點右下角「＋」可在 10 秒內記下一筆支出。</div>`
             }
+            <hr class="divider" style="margin:0.25rem 0;" />
+            ${
+              budgetStatus.totalBudget > 0
+                ? `<div style="display:flex;flex-direction:column;gap:0.4rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+                      <span class="text-xs text-secondary">🎯 本月分類預算進度（${budgetStatus.budgetedCount} 類）</span>
+                      <a href="#/budget" class="text-xs" style="font-weight:600;">管理預算 →</a>
+                    </div>
+                    <div class="progress-track progress-track-sm" role="progressbar" aria-valuenow="${Math.round(budgetStatus.totalUsagePct)}" aria-valuemin="0" aria-valuemax="100" aria-label="本月總預算使用率">
+                      <div class="progress-fill ${
+                        budgetStatus.totalStatus === 'over'
+                          ? 'progress-over'
+                          : budgetStatus.totalStatus === 'warning'
+                          ? 'progress-warning'
+                          : 'progress-ok'
+                      }" style="width:${Math.min(100, Math.max(0, budgetStatus.totalUsagePct)).toFixed(1)}%;"></div>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;" class="text-xs num">
+                      <span class="text-muted">${formatTwd(budgetStatus.totalBudgetedSpent)} / ${formatTwd(budgetStatus.totalBudget)}</span>
+                      <strong class="${
+                        budgetStatus.totalStatus === 'over'
+                          ? 'text-danger'
+                          : budgetStatus.totalStatus === 'warning'
+                          ? 'text-warning'
+                          : 'text-secondary'
+                      }">
+                        ${budgetStatus.totalUsagePct.toFixed(1)}%${
+                          budgetStatus.overItems.length > 0
+                            ? `・${budgetStatus.overItems.length} 類超支`
+                            : budgetStatus.warningItems.length > 0
+                            ? `・${budgetStatus.warningItems.length} 類達 80%`
+                            : ''
+                        }
+                      </strong>
+                    </div>
+                  </div>`
+                : `<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;" class="text-xs">
+                    <span class="text-muted">🎯 尚未設定本月分類預算</span>
+                    <a href="#/budget" style="font-weight:600;">前往設定 →</a>
+                  </div>`
+            }
           </div>
         </section>
 
@@ -237,7 +302,7 @@ export function renderDashboardPage(container) {
           </div>
           ${
             alerts.length === 0
-              ? `<p class="text-sm text-secondary" style="margin:0;">✅ 目前資產配置偏離度與報價狀態皆正常，無待處理提醒。</p>`
+              ? `<p class="text-sm text-secondary" style="margin:0;">✅ 目前預算執行、資產配置偏離度與報價狀態皆正常，無待處理提醒。</p>`
               : `<div style="display:flex;flex-direction:column;gap:0.65rem;">
                   ${alerts
                     .map(

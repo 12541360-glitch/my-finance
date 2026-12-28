@@ -734,3 +734,141 @@ export function calculateInstallment({ principal, periods, annualRatePct = 0 }) 
     schedule
   };
 }
+
+/**
+ * 計算每月分類預算執行進度與警示狀態（F9）
+ * - 使用率 < 80%：ok（正常）
+ * - 80% <= 使用率 <= 100%：warning（黃色提醒）
+ * - 使用率 > 100%（實際支出 > 預算）：over（紅色超支警示）
+ */
+export function computeBudgetStatus(
+  transactions = [],
+  categories = [],
+  budgetsMap = {},
+  yearMonth,
+  fxRates = {}
+) {
+  const ymKey = String(yearMonth || '').replaceAll('-', '').trim();
+  const hasMonthDoc = Boolean(ymKey && budgetsMap && Object.prototype.hasOwnProperty.call(budgetsMap, ymKey));
+  const hasDefaultDoc = Boolean(budgetsMap && Object.prototype.hasOwnProperty.call(budgetsMap, 'default'));
+
+  let activeDoc = null;
+  let source = 'none';
+  if (hasMonthDoc) {
+    activeDoc = budgetsMap[ymKey];
+    source = 'month';
+  } else if (hasDefaultDoc) {
+    activeDoc = budgetsMap.default;
+    source = 'default';
+  }
+
+  const byCategory = activeDoc?.byCategory && typeof activeDoc.byCategory === 'object' ? activeDoc.byCategory : {};
+  const monthly = computeMonthlyReport(transactions, categories, yearMonth, fxRates);
+  const spentByCat = new Map(monthly.expenseBreakdown.map((item) => [item.categoryId, item.amount]));
+
+  const expenseCategories = categories
+    .filter((c) => c.kind === 'expense')
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+  const items = [];
+  const seenIds = new Set();
+
+  for (const cat of expenseCategories) {
+    const budget = Math.max(0, Math.round(Number(byCategory[cat.id]) || 0));
+    const spent = Math.round(spentByCat.get(cat.id) || 0);
+    if (cat.archived && budget <= 0 && spent <= 0) continue;
+    seenIds.add(cat.id);
+
+    const remaining = budget - spent;
+    const overAmount = Math.max(0, spent - budget);
+    const usagePct = budget > 0 ? (spent / budget) * 100 : null;
+    let status = 'unbudgeted';
+    if (budget > 0) {
+      if (spent > budget) status = 'over';
+      else if (usagePct >= 80) status = 'warning';
+      else status = 'ok';
+    }
+
+    items.push({
+      categoryId: cat.id,
+      name: cat.name,
+      icon: cat.icon || '📌',
+      order: cat.order || 0,
+      archived: Boolean(cat.archived),
+      budget,
+      spent,
+      remaining,
+      overAmount,
+      usagePct,
+      status
+    });
+  }
+
+  // 補上未分類或已被移除分類但本月有支出或預算的項目
+  for (const [catId, spent] of spentByCat.entries()) {
+    if (seenIds.has(catId)) continue;
+    const budget = Math.max(0, Math.round(Number(byCategory[catId]) || 0));
+    const remaining = budget - spent;
+    const overAmount = Math.max(0, spent - budget);
+    const usagePct = budget > 0 ? (spent / budget) * 100 : null;
+    let status = 'unbudgeted';
+    if (budget > 0) {
+      if (spent > budget) status = 'over';
+      else if (usagePct >= 80) status = 'warning';
+      else status = 'ok';
+    }
+    items.push({
+      categoryId: catId,
+      name: '未分類',
+      icon: '📌',
+      order: 9999,
+      archived: false,
+      budget,
+      spent,
+      remaining,
+      overAmount,
+      usagePct,
+      status
+    });
+  }
+
+  const budgetedItems = items
+    .filter((i) => i.budget > 0)
+    .sort((a, b) => (b.usagePct || 0) - (a.usagePct || 0) || a.order - b.order);
+  const unbudgetedItems = items
+    .filter((i) => i.budget <= 0)
+    .sort((a, b) => b.spent - a.spent || a.order - b.order);
+
+  const totalBudget = budgetedItems.reduce((s, i) => s + i.budget, 0);
+  const totalBudgetedSpent = budgetedItems.reduce((s, i) => s + i.spent, 0);
+  const unbudgetedSpent = unbudgetedItems.reduce((s, i) => s + i.spent, 0);
+  const totalRemaining = totalBudget - totalBudgetedSpent;
+  const totalOverAmount = Math.max(0, totalBudgetedSpent - totalBudget);
+  const totalUsagePct = totalBudget > 0 ? (totalBudgetedSpent / totalBudget) * 100 : null;
+
+  let totalStatus = 'unbudgeted';
+  if (totalBudget > 0) {
+    if (totalBudgetedSpent > totalBudget) totalStatus = 'over';
+    else if (totalUsagePct >= 80) totalStatus = 'warning';
+    else totalStatus = 'ok';
+  }
+
+  return {
+    yearMonth,
+    source,
+    totalBudget,
+    totalBudgetedSpent,
+    totalMonthlyExpense: monthly.expense,
+    unbudgetedSpent,
+    totalRemaining,
+    totalOverAmount,
+    totalUsagePct,
+    totalStatus,
+    budgetedCount: budgetedItems.length,
+    budgetedItems,
+    unbudgetedItems,
+    items: [...budgetedItems, ...unbudgetedItems],
+    overItems: budgetedItems.filter((i) => i.status === 'over'),
+    warningItems: budgetedItems.filter((i) => i.status === 'warning')
+  };
+}

@@ -9,6 +9,7 @@ const DESKTOP_ITEMS = [
   { path: '/accounts', label: '帳戶管理', icon: '🏦' },
   { path: '/allocation', label: '資產配置', icon: '🥧' },
   { path: '/portfolio', label: '投資績效', icon: '📈' },
+  { path: '/budget', label: '預算管理', icon: '🎯' },
   { path: '/tools', label: '分期試算', icon: '🧮' },
   { path: '/settings', label: '設定與隱私', icon: '⚙️' }
 ];
@@ -72,7 +73,7 @@ export function renderNavigation(currentRoute, onOpenQuickTx) {
         <span class="nav-ico" aria-hidden="true">📈</span>
         <span>投資</span>
       </a>
-      <button type="button" id="btn-mobile-more" class="bottom-nav-item ${currentRoute === '/allocation' || currentRoute === '/tools' || currentRoute === '/settings' ? 'active' : ''}">
+      <button type="button" id="btn-mobile-more" class="bottom-nav-item ${currentRoute === '/allocation' || currentRoute === '/budget' || currentRoute === '/tools' || currentRoute === '/settings' ? 'active' : ''}">
         <span class="nav-ico" aria-hidden="true">⋯</span>
         <span>更多</span>
       </button>
@@ -81,6 +82,7 @@ export function renderNavigation(currentRoute, onOpenQuickTx) {
     ${
       moreMenuOpen
         ? `<div class="mobile-more-menu" id="mobile-more-menu">
+            <a class="nav-link ${currentRoute === '/budget' ? 'active' : ''}" href="#/budget">🎯 預算管理</a>
             <a class="nav-link ${currentRoute === '/allocation' ? 'active' : ''}" href="#/allocation">🥧 資產配置</a>
             <a class="nav-link ${currentRoute === '/tools' ? 'active' : ''}" href="#/tools">🧮 分期試算</a>
             <a class="nav-link ${currentRoute === '/settings' ? 'active' : ''}" href="#/settings">⚙️ 設定與隱私</a>

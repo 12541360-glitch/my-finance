@@ -76,6 +76,14 @@ a:focus-visible {
   color: var(--text-secondary);
 }
 
+.text-warning {
+  color: var(--warning-text);
+}
+
+.text-danger {
+  color: var(--danger-text);
+}
+
 .text-sm {
   font-size: 0.875rem;
 }
@@ -517,6 +525,108 @@ a:focus-visible {
   border: none;
   border-top: 1px solid var(--border-color);
   margin: 1rem 0;
+}
+
+/* Budget Progress Bars (F9) */
+.progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+}
+
+.progress-track-sm {
+  height: 8px;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  transition: width 0.25s ease, background-color 0.2s ease;
+}
+
+.progress-ok {
+  background: var(--brand-primary);
+}
+
+.progress-warning {
+  background: var(--warning-border);
+}
+
+.progress-over {
+  background: var(--danger-border);
+}
+
+.budget-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.budget-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.budget-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.budget-item:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.budget-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.budget-item-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.budget-item-amounts {
+  font-size: 0.9375rem;
+}
+
+.budget-pct {
+  font-weight: 700;
+}
+
+.budget-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.budget-edit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.budget-edit-row:last-child {
+  border-bottom: none;
 }
 
 @keyframes spin {

@@ -18,6 +18,7 @@ import { renderTransactionsPage } from './pages/transactions.js';
 import { renderAccountsPage } from './pages/accounts.js';
 import { renderAllocationPage } from './pages/allocation.js';
 import { renderPortfolioPage } from './pages/portfolio.js';
+import { renderBudgetPage } from './pages/budget.js';
 import { renderToolsPage } from './pages/tools.js';
 import { renderSettingsPage } from './pages/settings.js';
 
@@ -82,6 +83,9 @@ function renderApp() {
       break;
     case '/portfolio':
       renderPortfolioPage(mainEl);
+      break;
+    case '/budget':
+      renderBudgetPage(mainEl);
       break;
     case '/tools':
       renderToolsPage(mainEl);

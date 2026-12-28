@@ -2,7 +2,7 @@
 <html lang="zh-Hant-TW">
 <head>
   <meta charset="UTF-8" />
-  <title>WealthNote 財務核心 14 組人工驗算測試</title>
+  <title>WealthNote 財務核心 17 組人工驗算測試</title>
   <style>
     body { font-family: system-ui, "Noto Sans TC", sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }
     .pass { color: #047857; font-weight: 700; }
@@ -11,7 +11,7 @@
   </style>
 </head>
 <body>
-  <h1>WealthNote 財務核心 14 組人工驗算測試（PRD F5 / F1 / 分期 / 美股外幣匯率）</h1>
+  <h1>WealthNote 財務核心 17 組人工驗算測試（PRD F5 / F1 / F9 預算 / 匯出 / 走勢圖）</h1>
   <p id="summary">執行中...</p>
   <ol id="results"></ol>
 
@@ -20,11 +20,14 @@
       calculateInstallment,
       calculateXIRR,
       computeAccountBalances,
+      computeBudgetStatus,
       computeMonthlyReport,
       computeNetWorthOverview,
       computePortfolio
     } from '../js/utils/finance.js';
     import { parseOpenErApiPayload } from '../js/services/fx.js';
+    import { buildAccountsCsv, buildTransactionsCsv } from '../js/services/export.js';
+    import { computeLineYAxisBounds, formatYAxisTick } from '../js/components/charts.js';
 
     const resultsEl = document.getElementById('results');
     const summaryEl = document.getElementById('summary');
@@ -266,6 +269,44 @@
       checkClose(parsed.ratesMap.USDTWD.rate, 32.0, 0.001, 'USD 反算匯率');
       checkClose(parsed.ratesMap.JPYTWD.rate, 0.215, 0.001, 'JPY 反算匯率');
       checkClose(parsed.ratesMap.EURTWD.rate, 35.0, 0.001, 'EUR 反算匯率');
+    });
+
+    runCase('案例 15：每月分類預算進度與警示（<80% 正常、≥80% 黃色提醒、>100% 紅色超支）', () => {
+      const categories = [
+        { id: 'exp_food', name: '飲食', kind: 'expense', icon: '🍱', order: 1, archived: false },
+        { id: 'exp_transport', name: '交通', kind: 'expense', icon: '🚇', order: 2, archived: false },
+        { id: 'exp_ent', name: '娛樂', kind: 'expense', icon: '🎬', order: 3, archived: false }
+      ];
+      const txs = [
+        { id: 'b1', type: 'expense', amount: 11500, currency: 'TWD', accountId: 'a1', categoryId: 'exp_food', date: '2026-12-05' },
+        { id: 'b2', type: 'expense', amount: 1600, currency: 'TWD', accountId: 'a1', categoryId: 'exp_transport', date: '2026-12-06' },
+        { id: 'b3', type: 'expense', amount: 1200, currency: 'TWD', accountId: 'a1', categoryId: 'exp_ent', date: '2026-12-07' },
+        { id: 'b4', type: 'transfer', amount: 9000, currency: 'TWD', accountId: 'a1', toAccountId: 'a2', date: '2026-12-08' }
+      ];
+      const budgetsMap = { default: { total: 15000, byCategory: { exp_food: 10000, exp_transport: 2000, exp_ent: 3000 } } };
+      const status = computeBudgetStatus(txs, categories, budgetsMap, '2026-12', {});
+      if (status.overItems.length !== 1 || status.overItems[0].categoryId !== 'exp_food') throw new Error('飲食應為超支警示');
+      if (status.warningItems.length !== 1 || status.warningItems[0].categoryId !== 'exp_transport') throw new Error('交通應為 80% 黃色提醒');
+      checkClose(status.totalBudgetedSpent, 14300, 0.01, '已設預算分類總支出');
+    });
+
+    runCase('案例 16：CSV 匯出（含 UTF-8 BOM、中文類型與帳戶即時餘額）', () => {
+      const accs = [{ id: 'a1', name: '玉山活存', institution: '玉山銀行', type: 'checking', currency: 'TWD', openingBalance: 10000, horizon: 'short', includeInNetWorth: true }];
+      const cats = [{ id: 'exp_food', name: '飲食', kind: 'expense' }];
+      const txs = [{ id: 't1', type: 'expense', amount: 250, currency: 'TWD', accountId: 'a1', categoryId: 'exp_food', date: '2026-12-28', note: '午餐,便當' }];
+      const txCsv = buildTransactionsCsv(txs, accs, cats);
+      const accCsv = buildAccountsCsv(accs, txs, {});
+      if (!txCsv.startsWith('\uFEFF') || !accCsv.startsWith('\uFEFF')) throw new Error('CSV 缺少 UTF-8 BOM');
+      if (!txCsv.includes('支出') || !accCsv.includes('9750')) throw new Error('CSV 內容不符預期');
+    });
+
+    runCase('案例 17：首頁淨值走勢圖 Y 軸刻度防重複驗證', () => {
+      const bounds = computeLineYAxisBounds([12000]);
+      if (!(bounds.suggestedMin < 12000 && bounds.suggestedMax > 12000)) throw new Error('單筆資料未展開上下界');
+      const fineLabels = [11500, 12000, 12500].map((v) => formatYAxisTick(v, 500));
+      if (new Set(fineLabels).size !== 3) throw new Error(`刻度出現重複：${fineLabels.join(', ')}`);
+      const wanLabels = [10000, 11000, 12000, 13000, 14000].map((v) => formatYAxisTick(v, 1000));
+      if (wanLabels.join(',') !== '1萬,1.1萬,1.2萬,1.3萬,1.4萬') throw new Error(`萬位格式不符：${wanLabels.join(',')}`);
     });
 
     summaryEl.innerHTML = failed === 0

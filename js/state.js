@@ -17,6 +17,7 @@ export const state = {
     targets: { ...DEFAULT_ALLOCATION_TARGET.targets },
     driftThreshold: DEFAULT_ALLOCATION_TARGET.driftThreshold
   },
+  budgets: {},
   snapshots: [],
   marketPrices: {},
   fxRates: {},
@@ -75,6 +76,7 @@ export function resetUserData() {
     targets: { ...DEFAULT_ALLOCATION_TARGET.targets },
     driftThreshold: DEFAULT_ALLOCATION_TARGET.driftThreshold
   };
+  state.budgets = {};
   state.snapshots = [];
   state.marketPrices = {};
   state.fxRates = {};

@@ -6,6 +6,7 @@ import {
 } from '../services/db.js';
 import { deleteAccountAndData, translateAuthError } from '../services/auth.js';
 import {
+  exportAccountsAsCsv,
   exportAllAsJson,
   exportTradesAsCsv,
   exportTransactionsAsCsv
@@ -125,15 +126,19 @@ export function renderSettingsPage(container) {
 
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">📦 資料匯出與隱私權（N5 / N6）</h2>
+          <h2 class="card-title">📦 帳務資料匯出與隱私權（N5 / N6）</h2>
         </div>
-        <p class="text-sm text-secondary">
-          您的資料存放於 Cloud Firestore 個人路徑 <code>users/${escapeHtml(state.user?.uid || '')}</code>，並由安全規則限制僅本人可讀寫。您隨時可將全部資料完整帶走：
+        <p class="text-sm text-secondary" style="margin-bottom:0.5rem;">
+          您的資料存放於 Cloud Firestore 個人路徑 <code>users/${escapeHtml(state.user?.uid || '')}</code>，並由安全規則限制僅本人可讀寫。您隨時可一鍵下載完整備份或 Excel 相容表格：
+        </p>
+        <p class="text-xs text-muted num" style="margin-bottom:0.9rem;">
+          目前資料摘要：${state.accounts.length} 個帳戶・${state.transactions.length} 筆收支紀錄・${state.trades.length} 筆投資交易・${Object.keys(state.budgets || {}).length} 份預算設定。CSV 皆內含 <strong>UTF-8 BOM</strong> 編碼，使用 Microsoft Excel 開啟中文不亂碼。
         </p>
         <div style="display:flex;gap:0.65rem;flex-wrap:wrap;margin-bottom:1.25rem;">
-          <button type="button" id="btn-export-json" class="btn btn-secondary">⬇ 匯出全部資料（JSON）</button>
-          <button type="button" id="btn-export-tx-csv" class="btn btn-secondary">⬇ 匯出記帳明細（CSV）</button>
-          <button type="button" id="btn-export-trade-csv" class="btn btn-secondary">⬇ 匯出投資交易（CSV）</button>
+          <button type="button" id="btn-export-tx-csv" class="btn btn-primary">⬇ 匯出收支明細 CSV（Excel 中文）</button>
+          <button type="button" id="btn-export-acc-csv" class="btn btn-secondary">⬇ 匯出帳戶紀錄 CSV（Excel 中文）</button>
+          <button type="button" id="btn-export-trade-csv" class="btn btn-secondary">⬇ 匯出投資交易 CSV</button>
+          <button type="button" id="btn-export-json" class="btn btn-secondary">⬇ 匯出 JSON 完整備份</button>
         </div>
 
         <hr class="divider" />
@@ -218,17 +223,22 @@ export function renderSettingsPage(container) {
 
   container.querySelector('#btn-export-json')?.addEventListener('click', () => {
     exportAllAsJson();
-    showToast('已下載 JSON 備份檔');
+    showToast('已下載 JSON 完整備份檔');
   });
 
   container.querySelector('#btn-export-tx-csv')?.addEventListener('click', () => {
     exportTransactionsAsCsv();
-    showToast('已下載記帳明細 CSV');
+    showToast('已下載收支明細 CSV（UTF-8 BOM）');
+  });
+
+  container.querySelector('#btn-export-acc-csv')?.addEventListener('click', () => {
+    exportAccountsAsCsv();
+    showToast('已下載帳戶紀錄 CSV（UTF-8 BOM）');
   });
 
   container.querySelector('#btn-export-trade-csv')?.addEventListener('click', () => {
     exportTradesAsCsv();
-    showToast('已下載投資交易 CSV');
+    showToast('已下載投資交易 CSV（UTF-8 BOM）');
   });
 
   container.querySelector('#btn-delete-account')?.addEventListener('click', async () => {

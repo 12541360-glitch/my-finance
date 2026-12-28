@@ -5,6 +5,7 @@ export const ROUTES = [
   '/accounts',
   '/allocation',
   '/portfolio',
+  '/budget',
   '/tools',
   '/settings'
 ];

@@ -3,11 +3,14 @@ import {
   calculateInstallment,
   calculateXIRR,
   computeAccountBalances,
+  computeBudgetStatus,
   computeMonthlyReport,
   computeNetWorthOverview,
   computePortfolio
 } from '../js/utils/finance.js';
 import { parseOpenErApiPayload } from '../js/services/fx.js';
+import { buildAccountsCsv, buildTransactionsCsv } from '../js/services/export.js';
+import { computeLineYAxisBounds, formatYAxisTick } from '../js/components/charts.js';
 
 function assertClose(actual, expected, tolerance = 0.01, label = '') {
   assert.ok(
@@ -320,4 +323,83 @@ const refDate = new Date('2026-01-01T00:00:00Z');
   assert.throws(() => parseOpenErApiPayload({ result: 'error' }), 'Case 14 throws on error payload');
 }
 
-console.log('✅ All 14 financial verification cases passed!');
+// 案例 15：每月分類預算進度與警示（正常 <80%、黃色提醒 >=80%、紅色超支 >100%、預設模板繼承）
+{
+  const categories = [
+    { id: 'exp_food', name: '飲食', kind: 'expense', icon: '🍱', order: 1, archived: false },
+    { id: 'exp_transport', name: '交通', kind: 'expense', icon: '🚇', order: 2, archived: false },
+    { id: 'exp_ent', name: '娛樂', kind: 'expense', icon: '🎬', order: 3, archived: false },
+    { id: 'exp_other', name: '其他', kind: 'expense', icon: '📌', order: 4, archived: false }
+  ];
+  const txs = [
+    // 飲食：預算 10,000，支出 11,500 => 115% (over)
+    { id: 'b1', type: 'expense', amount: 11500, currency: 'TWD', accountId: 'a1', categoryId: 'exp_food', date: '2026-12-05' },
+    // 交通：預算 2,000，支出 1,600 => 80% (warning)
+    { id: 'b2', type: 'expense', amount: 1600, currency: 'TWD', accountId: 'a1', categoryId: 'exp_transport', date: '2026-12-06' },
+    // 娛樂：預算 3,000，支出 1,200 => 40% (ok)
+    { id: 'b3', type: 'expense', amount: 1200, currency: 'TWD', accountId: 'a1', categoryId: 'exp_ent', date: '2026-12-07' },
+    // 轉帳不應計入預算支出
+    { id: 'b4', type: 'transfer', amount: 9000, currency: 'TWD', accountId: 'a1', toAccountId: 'a2', date: '2026-12-08' },
+    // 未設預算分類支出 500
+    { id: 'b5', type: 'expense', amount: 500, currency: 'TWD', accountId: 'a1', categoryId: 'exp_other', date: '2026-12-09' }
+  ];
+  const budgetsMap = {
+    default: {
+      total: 15000,
+      byCategory: { exp_food: 10000, exp_transport: 2000, exp_ent: 3000 }
+    }
+  };
+
+  const status = computeBudgetStatus(txs, categories, budgetsMap, '2026-12', {});
+  assert.equal(status.source, 'default', 'Case 15 inherits default budget when month not customized');
+  assert.equal(status.totalBudget, 15000, 'Case 15 totalBudget');
+  assert.equal(status.totalBudgetedSpent, 14300, 'Case 15 totalBudgetedSpent excludes transfer and unbudgeted');
+  assert.equal(status.unbudgetedSpent, 500, 'Case 15 unbudgetedSpent');
+  assert.equal(status.totalMonthlyExpense, 14800, 'Case 15 totalMonthlyExpense');
+  assert.equal(status.totalStatus, 'warning', 'Case 15 totalStatus 95.3% => warning');
+  assert.equal(status.overItems.length, 1, 'Case 15 1 over item');
+  assert.equal(status.overItems[0].categoryId, 'exp_food', 'Case 15 food is over');
+  assert.equal(status.overItems[0].overAmount, 1500, 'Case 15 food overAmount');
+  assert.equal(status.warningItems.length, 1, 'Case 15 1 warning item');
+  assert.equal(status.warningItems[0].categoryId, 'exp_transport', 'Case 15 transport is warning at 80%');
+  assertClose(status.warningItems[0].usagePct, 80.0, 0.01, 'Case 15 transport usagePct');
+}
+
+// 案例 16：CSV 匯出（含 UTF-8 BOM、中文交易類型與帳戶即時餘額）
+{
+  const accs = [
+    { id: 'a1', name: '玉山活存', institution: '玉山銀行', type: 'checking', currency: 'TWD', openingBalance: 10000, horizon: 'short', includeInNetWorth: true, archived: false }
+  ];
+  const cats = [{ id: 'exp_food', name: '飲食', kind: 'expense' }];
+  const txs = [
+    { id: 't1', type: 'expense', amount: 250, currency: 'TWD', accountId: 'a1', categoryId: 'exp_food', date: '2026-12-28', note: '午餐,便當', tags: ['日常'] }
+  ];
+  const txCsv = buildTransactionsCsv(txs, accs, cats);
+  assert.ok(txCsv.startsWith('\uFEFF'), 'Case 16 transactions CSV starts with UTF-8 BOM');
+  assert.ok(txCsv.includes('支出'), 'Case 16 transactions CSV translates type to Chinese');
+  assert.ok(txCsv.includes('"午餐,便當"'), 'Case 16 transactions CSV escapes commas');
+
+  const accCsv = buildAccountsCsv(accs, txs, {});
+  assert.ok(accCsv.startsWith('\uFEFF'), 'Case 16 accounts CSV starts with UTF-8 BOM');
+  assert.ok(accCsv.includes('玉山活存'), 'Case 16 accounts CSV includes account name');
+  assert.ok(accCsv.includes('9750'), 'Case 16 accounts CSV includes computed live balance');
+}
+
+// 案例 17：首頁淨值走勢圖 Y 軸刻度區間與防重複標籤驗證
+{
+  // 單筆 12,000 時應自動展開合理上下界（避免出現多個 1.2萬）
+  const singleBounds = computeLineYAxisBounds([12000]);
+  assert.ok(singleBounds.suggestedMin < 12000 && singleBounds.suggestedMax > 12000, 'Case 17 single point expands Y bounds');
+  assert.ok(singleBounds.suggestedMax - singleBounds.suggestedMin >= 4000, 'Case 17 expanded span >= 4000');
+
+  // 刻度間距 >= 1000 時以「萬」顯示且彼此不同
+  const labelsLargeStep = [10000, 11000, 12000, 13000, 14000].map((v) => formatYAxisTick(v, 1000));
+  assert.deepEqual(labelsLargeStep, ['1萬', '1.1萬', '1.2萬', '1.3萬', '1.4萬'], 'Case 17 step=1000 distinct wan labels');
+
+  // 刻度間距 < 1000（如 500）時應顯示完整千分位整數，避免重複顯示 1.2萬
+  const labelsFineStep = [11500, 12000, 12500].map((v) => formatYAxisTick(v, 500));
+  assert.equal(new Set(labelsFineStep).size, 3, 'Case 17 step=500 produces distinct labels');
+  assert.deepEqual(labelsFineStep, ['11,500', '12,000', '12,500'], 'Case 17 step=500 exact integer formatting');
+}
+
+console.log('✅ All 17 financial & UI verification cases passed!');

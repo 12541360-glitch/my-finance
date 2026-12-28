@@ -104,6 +104,7 @@ export async function loadAllUserData(uid) {
     tradeSnap,
     assetSnap,
     allocSnap,
+    budgetSnap,
     snapshotSnap
   ] = await Promise.all([
     getDoc(userDocRef(uid)),
@@ -113,6 +114,7 @@ export async function loadAllUserData(uid) {
     getDocs(query(userColRef(uid, 'trades'), orderBy('date', 'asc'))),
     getDocs(userColRef(uid, 'assets')),
     getDoc(userItemRef(uid, 'allocationTargets', 'default')),
+    getDocs(userColRef(uid, 'budgets')),
     getDocs(userColRef(uid, 'snapshots'))
   ]);
 
@@ -134,6 +136,7 @@ export async function loadAllUserData(uid) {
         targets: { ...DEFAULT_ALLOCATION_TARGET.targets },
         driftThreshold: settings.driftThreshold ?? 5
       };
+  const budgets = Object.fromEntries(budgetSnap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
   const snapshots = snapshotSnap.docs
     .map((d) => ({ id: d.id, ...d.data() }))
     .sort((a, b) => a.id.localeCompare(b.id));
@@ -158,6 +161,7 @@ export async function loadAllUserData(uid) {
     trades,
     assets,
     allocationTarget,
+    budgets,
     snapshots,
     marketPrices,
     fxRates: fxInit.fxRates,
@@ -477,6 +481,48 @@ export async function saveAllocationTarget(targets, driftThreshold) {
 
   await safeWrite(setDoc(userItemRef(uid, 'allocationTargets', 'default'), payload, { merge: true }));
   await safeWrite(updateDoc(userDocRef(uid), { 'settings.driftThreshold': payload.driftThreshold }));
+}
+
+/* ---------------- Monthly Budgets (F9) ---------------- */
+export async function saveMonthlyBudget(yearMonth, byCategory = {}, { saveAsDefault = true } = {}) {
+  const uid = state.user?.uid;
+  if (!uid) throw new Error('尚未登入');
+
+  const ymKey = String(yearMonth || '').replaceAll('-', '').trim();
+  if (!/^\d{6}$/.test(ymKey)) {
+    throw new Error('無效的預算月份格式');
+  }
+
+  const cleaned = {};
+  for (const [catId, rawVal] of Object.entries(byCategory || {})) {
+    const val = Math.round(Number(rawVal) || 0);
+    if (val < 0) throw new Error('預算金額不可小於 0');
+    if (val > 0) cleaned[catId] = val;
+  }
+
+  const total = Object.values(cleaned).reduce((sum, v) => sum + v, 0);
+  const payload = {
+    total,
+    byCategory: cleaned,
+    updatedAt: Timestamp.now()
+  };
+
+  const nextBudgets = {
+    ...(state.budgets || {}),
+    [ymKey]: { id: ymKey, ...payload }
+  };
+  if (saveAsDefault) {
+    nextBudgets.default = { id: 'default', ...payload };
+  }
+  setState({ budgets: nextBudgets });
+
+  const batch = writeBatch(db);
+  batch.set(userItemRef(uid, 'budgets', ymKey), payload);
+  if (saveAsDefault) {
+    batch.set(userItemRef(uid, 'budgets', 'default'), payload);
+  }
+  await safeWrite(batch.commit());
+  return nextBudgets[ymKey];
 }
 
 /* ---------------- Daily Net Worth Snapshots (F2) ---------------- */
